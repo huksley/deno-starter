@@ -1,20 +1,12 @@
 import { useSession } from "@solidjs/start/http";
-import env from "~/env.ts";
-import { COOKIE_PREFIX } from "~/shared/auth.ts";
+import { pendingSessionConfig } from "~/client/lib/pending-session-factory.ts";
 
-type PendingSigninSessionData = { email: string };
+// `lastSentAt` (epoch ms of the last verification OTP send) throttles resends
+// server-side — see ~/client/lib/otp-cooldown.ts.
+type PendingSigninData = { email: string; lastSentAt?: number };
 
 export function usePendingSigninSession(): ReturnType<
-  typeof useSession<PendingSigninSessionData>
+  typeof useSession<PendingSigninData>
 > {
-  return useSession<PendingSigninSessionData>({
-    name: `${COOKIE_PREFIX}.pending-signin`,
-    password: env.BETTER_AUTH_SECRET,
-    maxAge: 60 * 15,
-    cookie: {
-      httpOnly: true,
-      secure: env.NODE_ENV === "production",
-      sameSite: "lax",
-    },
-  });
+  return useSession<PendingSigninData>(pendingSessionConfig("pending-signin"));
 }

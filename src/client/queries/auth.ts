@@ -1,17 +1,24 @@
 import { query, redirect } from "@solidjs/router";
 import { parseCookies } from "@solidjs/start/http";
+import { auth, COOKIE_PREFIX } from "~/api/lib/auth.ts";
+import { getServerHeaders } from "~/api/lib/server-headers.ts";
+import type { SelectUser } from "~/api/types/auth.ts";
 import { usePendingForgotPasswordSession } from "~/client/lib/pending-forgot-password-session.ts";
 import { usePendingResetPasswordSession } from "~/client/lib/pending-reset-password-session.ts";
 import { usePendingSigninSession } from "~/client/lib/pending-signin-session.ts";
-import { auth, COOKIE_PREFIX } from "~/shared/auth.ts";
-import { getServerHeaders } from "~/shared/server-headers.ts";
-import type { SelectUser } from "~/shared/types/auth.ts";
 
 export const getSessionQuery = query(async () => {
   "use server";
   const headers = getServerHeaders();
+  // `disableCookieCache` makes this read authoritative: session.cookieCache
+  // (auth.ts) otherwise serves a signed snapshot for up to 5 minutes, so after
+  // a profile change (name, phone, avatar) the revalidated UI would show stale
+  // data. This is the single place the client reads the current user for
+  // display, so it must hit the DB; the cache still shortcuts other callers
+  // (e.g. the per-request middleware).
   const session = await auth.api.getSession({
     headers,
+    query: { disableCookieCache: true },
   });
 
   if (!session) {

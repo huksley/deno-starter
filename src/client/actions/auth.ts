@@ -1,21 +1,21 @@
 import { action, redirect } from "@solidjs/router";
+import { auth } from "~/api/lib/auth.ts";
+import {
+  forwardAuthCookies,
+  getServerHeaders,
+} from "~/api/lib/server-headers.ts";
+import { composeName } from "~/client/lib/name.ts";
+import { assertResendCooldown } from "~/client/lib/otp-cooldown.ts";
 import { usePendingForgotPasswordSession } from "~/client/lib/pending-forgot-password-session.ts";
 import { usePendingResetPasswordSession } from "~/client/lib/pending-reset-password-session.ts";
 import { usePendingSigninSession } from "~/client/lib/pending-signin-session.ts";
-import { capitalize } from "~/client/lib/utils.ts";
 import {
   AdminUpdateUserNameSchema,
   ChangePasswordSchema,
   ConfirmTwoFactorTotpSchema,
-  DeletePasskeySchema,
-  DisableTwoFactorSchema,
-  EnableTwoFactorSchema,
   ForgotPasswordSchema,
-  GenerateBackupCodesSchema,
-  ImpersonateUserSchema,
-  RemoveUserSchema,
+  PasswordPromptSchema,
   ResetPasswordSchema,
-  RevokeSessionSchema,
   SetUserRoleSchema,
   SignInSchema,
   SignInSocialSchema,
@@ -24,14 +24,10 @@ import {
   VerifyTwoFactorBackupSchema,
   VerifyTwoFactorTotpSchema,
 } from "~/client/schemas/auth.ts";
-import { parseFields } from "~/client/utils/form-errors.ts";
+import { getCaptchaHeaders } from "~/client/utils/captcha-headers.ts";
+import { parseFields, requireField } from "~/client/utils/form-errors.ts";
 import { redirectWithCookies } from "~/client/utils/redirect.ts";
 import env from "~/env.ts";
-import { auth } from "~/shared/auth.ts";
-import {
-  forwardAuthCookies,
-  getServerHeaders,
-} from "~/shared/server-headers.ts";
 import { APIError } from "better-auth/api";
 import QRCode from "qrcode";
 
@@ -43,9 +39,7 @@ export const signIn = action(async (formData: FormData) => {
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
 
-  const captchaToken = (formData.get("cf-turnstile-response") as string) ?? "";
-  const headers = new Headers(getServerHeaders());
-  headers.set("x-captcha-response", captchaToken);
+  const headers = getCaptchaHeaders(formData);
 
   try {
     const { response, headers: authHeaders } = await auth.api.signInEmail({
@@ -63,7 +57,10 @@ export const signIn = action(async (formData: FormData) => {
       error instanceof APIError && error.body?.code === "EMAIL_NOT_VERIFIED"
     ) {
       const session = await usePendingSigninSession();
-      await session.update({ email: result.data.email });
+      await session.update({
+        email: result.data.email,
+        lastSentAt: Date.now(),
+      });
       return redirect("/auth/sign-in/verify-email");
     }
     throw error;
@@ -102,13 +99,9 @@ export const signUp = action(async (formData: FormData) => {
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
 
-  const captchaToken = (formData.get("cf-turnstile-response") as string) ?? "";
-  const headers = new Headers(getServerHeaders());
-  headers.set("x-captcha-response", captchaToken);
+  const headers = getCaptchaHeaders(formData);
 
-  const name = `${capitalize(result.data.firstName)} ${
-    capitalize(result.data.lastName)
-  }`.trim();
+  const name = composeName(result.data.firstName, result.data.lastName);
 
   const { headers: authHeaders } = await auth.api.signUpEmail({
     body: {
@@ -121,7 +114,7 @@ export const signUp = action(async (formData: FormData) => {
   });
 
   const session = await usePendingSigninSession();
-  await session.update({ email: result.data.email });
+  await session.update({ email: result.data.email, lastSentAt: Date.now() });
   return redirectWithCookies(authHeaders, "/auth/sign-in/verify-email");
 }, "signUp");
 
@@ -154,9 +147,7 @@ export const requestPasswordReset = action(async (formData: FormData) => {
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
 
-  const captchaToken = (formData.get("cf-turnstile-response") as string) ?? "";
-  const headers = new Headers(getServerHeaders());
-  headers.set("x-captcha-response", captchaToken);
+  const headers = getCaptchaHeaders(formData);
 
   await auth.api.requestPasswordReset({
     body: {
@@ -217,10 +208,13 @@ export const resendEmailOtp = action(async () => {
   const email = session.data.email;
   if (!email) return redirect("/auth/sign-in");
 
+  assertResendCooldown(session.data.lastSentAt);
+
   await auth.api.sendVerificationOTP({
     body: { email, type: "email-verification" },
     headers: getServerHeaders(),
   });
+  await session.update({ email, lastSentAt: Date.now() });
   return { ok: true };
 }, "resendEmailOtp");
 
@@ -271,9 +265,7 @@ export const adminUpdateUserName = action(async (formData: FormData) => {
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
 
-  const name = `${capitalize(result.data.firstName)} ${
-    capitalize(result.data.lastName)
-  }`.trim();
+  const name = composeName(result.data.firstName, result.data.lastName);
 
   await auth.api.adminUpdateUser({
     body: { userId: result.data.userId, data: { name } },
@@ -301,13 +293,8 @@ export const setUserRole = action(async (formData: FormData) => {
 
 export const impersonateUser = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(ImpersonateUserSchema, {
-    userId: formData.get("userId"),
-  });
-  if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
-
   const { headers: authHeaders } = await auth.api.impersonateUser({
-    body: { userId: result.data.userId },
+    body: { userId: requireField(formData, "userId") },
     headers: getServerHeaders(),
     returnHeaders: true,
   });
@@ -317,13 +304,8 @@ export const impersonateUser = action(async (formData: FormData) => {
 
 export const removeUser = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(RemoveUserSchema, {
-    userId: formData.get("userId"),
-  });
-  if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
-
   await auth.api.removeUser({
-    body: { userId: result.data.userId },
+    body: { userId: requireField(formData, "userId") },
     headers: getServerHeaders(),
   });
 
@@ -352,13 +334,8 @@ export const stopImpersonating = action(async () => {
 
 export const revokeSession = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(RevokeSessionSchema, {
-    token: formData.get("token"),
-  });
-  if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
-
   await auth.api.revokeSession({
-    body: { token: result.data.token },
+    body: { token: requireField(formData, "token") },
     headers: getServerHeaders(),
   });
 
@@ -384,7 +361,7 @@ export const deleteAccount = action(async () => {
 
 export const enableTwoFactor = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(EnableTwoFactorSchema, {
+  const result = parseFields(PasswordPromptSchema, {
     password: formData.get("password"),
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
@@ -418,7 +395,7 @@ export const confirmTwoFactorTotp = action(async (formData: FormData) => {
 
 export const disableTwoFactor = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(DisableTwoFactorSchema, {
+  const result = parseFields(PasswordPromptSchema, {
     password: formData.get("password"),
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
@@ -435,7 +412,7 @@ export const disableTwoFactor = action(async (formData: FormData) => {
 
 export const generateBackupCodes = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(GenerateBackupCodesSchema, {
+  const result = parseFields(PasswordPromptSchema, {
     password: formData.get("password"),
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
@@ -450,13 +427,8 @@ export const generateBackupCodes = action(async (formData: FormData) => {
 
 export const deletePasskey = action(async (formData: FormData) => {
   "use server";
-  const result = parseFields(DeletePasskeySchema, {
-    id: formData.get("id"),
-  });
-  if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
-
   await auth.api.deletePasskey({
-    body: { id: result.data.id },
+    body: { id: requireField(formData, "id") },
     headers: getServerHeaders(),
   });
 
