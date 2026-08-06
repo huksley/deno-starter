@@ -6,7 +6,7 @@
     "dev": {
       "dependencies": ["dev:app", "dev:docker"]
     },
-    "build": "deno run -A --env-file=.env.prod vite build && deno run --allow-read --allow-write scripts/fix-node-builtins.ts",
+    "build": "deno run -A --env-file=.env.prod vite build",
     "start": "deno run --allow-net --allow-read --allow-write --allow-ffi --allow-env --env-file=.env.prod --allow-sys ./.output/server/index.mjs",
     "db:generate": "deno -A --node-modules-dir --env-file drizzle-kit generate",
     "db:migrate": "deno -A --node-modules-dir --env-file drizzle-kit migrate",
