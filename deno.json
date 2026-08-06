@@ -45,10 +45,7 @@
       "exclude": ["jsx-key"],
       "tags": ["recommended", "jsx"]
     },
-    "plugins": [
-      "jsr:@ayk/lint-import-order",
-      "jsr:@ryu/deno-lint-plugin-tailwindcss"
-    ]
+    "plugins": ["jsr:@ayk/lint-import-order", "jsr:@ryu/deno-lint-plugin-tailwindcss"]
   },
   "imports": {
     "@aws-sdk/client-s3": "npm:@aws-sdk/client-s3@^3.1067.0",
@@ -106,7 +103,22 @@
     "tailwindcss": "npm:tailwindcss@^4.3.3",
     "tw-animate-css": "npm:tw-animate-css@^1.4.0",
     "vite": "npm:vite@^8.2.0",
-    "zod": "npm:zod@^4.4.3"
+    "zod": "npm:zod@^4.4.3",
+    "buffer": "node:buffer",
+    "crypto": "node:crypto",
+    "stream": "node:stream",
+    "util": "node:util",
+    "events": "node:events",
+    "http": "node:http",
+    "https": "node:https",
+    "url": "node:url",
+    "zlib": "node:zlib",
+    "os": "node:os",
+    "path": "node:path",
+    "net": "node:net",
+    "tls": "node:tls",
+    "string_decoder": "node:string_decoder",
+    "querystring": "node:querystring"
   },
   "compilerOptions": {
     "module": "esnext",
