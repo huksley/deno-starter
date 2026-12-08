@@ -116,6 +116,8 @@ export const twoFactors = snakeCase.table(
     secret: text().notNull(),
     backupCodes: text().notNull(),
     verified: integer({ mode: "boolean" }).notNull(),
+    failedVerificationCount: integer().default(0),
+    lockedUntil: integer({ mode: "timestamp_ms" }),
     userId: integer()
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),

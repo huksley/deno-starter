@@ -366,10 +366,14 @@ export const enableTwoFactor = action(async (formData: FormData) => {
   });
   if (result.fieldErrors) return { fieldErrors: result.fieldErrors };
 
-  const { totpURI, backupCodes } = await auth.api.enableTwoFactor({
-    body: { password: result.data.password },
+  const enableResult = await auth.api.enableTwoFactor({
+    body: { password: result.data.password, method: "totp" },
     headers: getServerHeaders(),
   });
+  if (enableResult.method !== "totp") {
+    return { ok: false as const, error: "TOTP setup is not available" };
+  }
+  const { totpURI, backupCodes } = enableResult;
 
   const qrSvg = await QRCode.toString(totpURI, { type: "svg", margin: 0 });
 
